@@ -10,10 +10,10 @@
   const L = [];
   const line = (x1, y1, x2, y2, cls = "") => L.push(`<path class="ln ${cls}" d="M${x1} ${y1}L${x2} ${y2}"/>`);
   // прапрадіди → прадіди
-  [["serhii", "andrii"], ["tykhon", "anastasiia"], ["platon", "yakiv"], ["hryhorii", "mariia"]].forEach(([a, b]) =>
-    line(pos[a].cx, pos[a].y + pos[a].h, pos[b].cx, pos[b].y, people[a].src !== "doc" ? "dash" : ""));
+  line(pos.hryhorii.cx, pos.hryhorii.y + pos.hryhorii.h, pos.mariia.cx, pos.mariia.y, "dash");
   // подружжя → діти
-  const family = (a, b, kids) => {
+  const family = (a, b, kids, c = "") => {
+    const line = (x1, y1, x2, y2) => L.push(`<path class="ln ${c}" d="M${x1} ${y1}L${x2} ${y2}"/>`);
     const A = pos[a], B = pos[b], yb = A.y + A.h, ym = yb + 30, bus = pos[kids[0]].y - 22, mid = (A.cx + B.cx) / 2;
     line(A.cx, yb, A.cx, ym); line(B.cx, yb, B.cx, ym); line(A.cx, ym, B.cx, ym);
     line(mid, ym, mid, bus);
@@ -21,15 +21,19 @@
     line(Math.min(...xs, mid), bus, Math.max(...xs, mid), bus);
     kids.forEach((k) => line(pos[k].cx, bus, pos[k].cx, pos[k].y));
   };
+  family("serhii", "kseniia", ["andrii"]);
+  family("tykhon", "zinoviia", ["anastasiia"], "dash"); // індекс, скан не звірено
+  family("platon", "mariia-iv", ["yakiv"], "dash");
   family("andrii", "anastasiia", ["hanna", "fedir", "mykola"]);
   family("yakiv", "mariia", ["olha", "liubov", "lidiia"]);
   family("mykola", "liubov", ["viktor"]);
   line(pos.viktor.cx, pos.viktor.y + pos.viktor.h, pos.me.cx, pos.me.y);
 
-  const N = T.nodes.map(([id, x, y, w, lines, sub]) => {
+  const SOLID = ["doc", "metric"];
+  const N = T.nodes.map(([id, x, y, w, lines, sub, sm]) => {
     const p = people[id] || { fam: "k", main: true, src: "mem" };
     const h = H(lines), cx = x + w / 2;
-    const cls = ["nd", p.fam, p.main ? "main" : "", p.src !== "doc" && !p.main ? "mem" : ""].join(" ");
+    const cls = ["nd", p.fam, p.main ? "main" : "", !SOLID.includes(p.src) && !p.main ? "mem" : "", sm || ""].join(" ");
     const doc = p.docs && p.docs[0];
     const names = lines.map((t, i) => `<text class="nm" x="${cx}" y="${y + 32 + i * 26}">${esc(t)}</text>`).join("");
     const subY = y + 32 + lines.length * 26;
@@ -38,25 +42,28 @@
     const title = `<title>${esc(p.name || lines.join(" "))}</title>`;
     return doc
       ? `<a href="#${doc}" class="${cls}">${title}${body}</a>`
-      : `<a href="#p-${id}" class="${cls}">${title}${body}</a>`;
+      : `<a href="${people[id] ? "#p-" + id : "#tree"}" class="${cls}">${title}${body}</a>`;
   });
   $("#tree-svg").innerHTML =
     `<svg viewBox="-4 -4 ${T.w + 8} ${T.h + 8}" role="img" aria-label="Родинне дерево Клименків і Фесенків">${L.join("")}${N.join("")}</svg>`;
 
   /* ---------- Люди ---------- */
-  const SRC = { doc: ["є архівний запис", "ok"], mem: ["зі спогадів", ""], pat: ["з по батькові", ""] };
+  const SRC = { doc: ["є архівний запис", "ok"], metric: ["метрика, оригінал", "ok"], idx: ["індекс — звірити скан", "warn"], mem: ["зі спогадів", ""], pat: ["з по батькові", ""] };
   $("#people-list").innerHTML = PEOPLE.map((p) => {
     const [lbl, c] = SRC[p.src];
     const docs = (p.docs || []).map((d) => {
       const D = DOCS.find((x) => x.id === d);
       return `<a href="#${d}">${D.kind.toLowerCase()}, акт № ${D.act}</a>`;
-    }).join(" · ");
+    });
+    if (p.metric) docs.unshift(`<a href="#${p.metric}">метрика ${METRICS.find((m) => m.id === p.metric).date.slice(-4)}</a>`);
     return `<article class="person ${p.fam}${p.main ? " main" : ""}" id="p-${p.id}">
       <span class="tag ${c}">${lbl}</span>
       <h3>${esc(p.name)}</h3>
+      ${p.orig ? `<p class="orig">у джерелі: «${esc(p.orig)}»</p>` : ""}
       <p class="meta">${esc(p.role)}${p.born ? " · нар. " + esc(p.born) : ""}</p>
       <ul>${p.facts.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      ${docs ? `<p class="doclinks">Документи: ${docs}</p>` : ""}
+      ${p.source ? `<dl class="prov"><dt>Джерело</dt><dd>${esc(p.source)}</dd><dt>Тотожність</dt><dd>${esc(p.conf)}</dd></dl>` : ""}
+      ${docs.length ? `<p class="doclinks">Записи: ${docs.join(" · ")}</p>` : ""}
     </article>`;
   }).join("");
 
@@ -81,6 +88,23 @@
         · <a href="${commonsUrl(d.sprava)}" target="_blank" rel="noopener">уся книга на Wikimedia Commons</a></p>
     </article>`;
   }).join("");
+
+  /* ---------- Метричні записи ---------- */
+  $("#metrics-list").innerHTML = METRICS.map((m) => `<article class="metric" id="${m.id}">
+      <span class="tag ${m.verified ? "ok" : "warn"}">${m.status}</span>
+      <h3>${esc(m.title)}</h3>
+      <time>${m.date}</time>
+      <p>${esc(m.text)}</p>
+      <p class="ref">${esc(m.ref)}</p>
+      <ul>${m.links.map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>
+    </article>`).join("");
+
+  /* ---------- Лічильники ---------- */
+  const stats = {
+    acts: DOCS.length, metrics: METRICS.length, people: T.nodes.length,
+    gens: new Set(T.nodes.map((n) => n[2])).size, books: BOOKS.length,
+  };
+  document.querySelectorAll("[data-stat]").forEach((el) => (el.textContent = stats[el.dataset.stat]));
 
   /* ---------- Лайтбокс ---------- */
   const lb = $("#lightbox"), lbImg = $("img", lb), lbCap = $("figcaption", lb);
